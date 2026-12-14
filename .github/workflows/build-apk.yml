@@ -7,6 +7,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore Android project folders
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root = Path.cwd()
+          files = {
+              'AndroidManifest.xml': 'app/src/main/AndroidManifest.xml',
+              'MainActivity.java': 'app/src/main/java/com/boragames/ps5launcher/MainActivity.java',
+              'launcher.png': 'app/src/main/res/drawable/launcher.png',
+              'android-bridge.js': 'tools/android-bridge.js',
+              'prepare.py': 'tools/prepare.py',
+          }
+          for name, target in files.items():
+              src, dst = root / name, root / target
+              if not dst.is_file():
+                  if not src.is_file():
+                      raise SystemExit(f'Missing file: {name} (or {target})')
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dst)
+              print(f'OK: {target}')
+          (root / 'build.gradle').write_text("plugins { id 'com.android.application' version '8.7.3' apply false }\n", encoding="utf-8")
+          (root / 'app/build.gradle').write_text("plugins { id 'com.android.application' }\nandroid {\n    namespace 'com.boragames.ps5launcher'\n    compileSdk 35\n    defaultConfig { applicationId 'com.boragames.ps5launcher'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.1' }\n    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\n", encoding="utf-8")
+          (root / 'settings.gradle').write_text("pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = 'BoraGamesPS5Launcher'\ninclude ':app'\n", encoding="utf-8")
+          print("Android project structure restored")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
