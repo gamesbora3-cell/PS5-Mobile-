@@ -1,1 +1,132 @@
 
+name: Build Android APK
+
+on: [workflow_dispatch, push]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore Android project folders
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          root = Path.cwd()
+
+          files = {
+              'AndroidManifest.xml': 'app/src/main/AndroidManifest.xml',
+              'MainActivity.java': 'app/src/main/java/com/boragames/ps5launcher/MainActivity.java',
+              'launcher.png': 'app/src/main/res/drawable/launcher.png',
+              'android-bridge.js': 'tools/android-bridge.js',
+              'prepare.py': 'tools/prepare.py',
+          }
+
+          for name, target in files.items():
+              src, dst = root / name, root / target
+
+              if not dst.is_file():
+                  if not src.is_file():
+                      raise SystemExit(f'Missing file: {name}')
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dst)
+
+              print(f'OK: {target}')
+
+          (root / 'build.gradle').write_text("""
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          """, encoding="utf-8")
+
+          (root / 'app/build.gradle').write_text("""
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.boragames.ps5launcher'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.boragames.ps5launcher'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '0.1'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          """, encoding="utf-8")
+
+          (root / 'settings.gradle').write_text("""
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = 'BoraGamesPS5Launcher'
+          include ':app'
+          """, encoding="utf-8")
+
+          print("Android project structure restored")
+          PY
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK 35
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare PS5 Launcher
+        run: python3 tools/prepare.py
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk BoraGames-PS5-Launcher.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoraGames-PS5-Launcher
+          path: BoraGames-PS5-Launcher.apk
+          
